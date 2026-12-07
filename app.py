@@ -161,6 +161,7 @@ def run_tool(name: str, args: dict, source: str):
         p = next(x for x in pp.pros if x.id == r["pro_id"])
         add("assistant", "passport", pro=p.model_dump(), created=r["created"])
         if r["needs_gap"]:
+            ss.awaiting_gap = p.name
             add("assistant", "text", text=f"How often do you usually get this done with {p.name}? "
                                           "For example, \"every 4 weeks\". I'll use that to plan your next visit.")
         return
@@ -182,6 +183,7 @@ def run_tool(name: str, args: dict, source: str):
         plan = next_visit(p, t)
         if not plan["ok"]:
             service = p.services[-1] if p.services else "this"
+            ss.awaiting_gap = p.name
             add("assistant", "text", text=f"How often do you usually get {service} done with {p.name}? "
                                           "Tell me in weeks, like \"every 6 weeks\".")
             return
@@ -217,6 +219,20 @@ def history_for_model() -> list[dict]:
     return out
 
 
+def parse_gap_weeks(text: str) -> int | None:
+    """Turn 'every 6 weeks', 'monthly', 'every 2 months', 'once a fortnight' into weeks."""
+    low = text.lower()
+    m = re.search(r"(\d+)\s*(week|wk|month|day)", low)
+    if m:
+        n, unit = int(m.group(1)), m.group(2)
+        return max(1, int(n * {"week": 1, "wk": 1, "month": 4.345, "day": 1 / 7}[unit]))
+    for word, weeks in (("fortnight", 2), ("monthly", 4), ("every month", 4), ("once a month", 4),
+                        ("weekly", 1), ("every week", 1)):
+        if word in low:
+            return weeks
+    return None
+
+
 def handle(user_text: str):
     clean, changed = scrub(user_text)
     hist = history_for_model()
@@ -224,6 +240,11 @@ def handle(user_text: str):
     if changed:
         add("assistant", "text", text="I removed a phone number, email or PIN code from your message. "
                                       "I don't need those, and they are never sent anywhere.")
+    waiting_for, ss.awaiting_gap = ss.get("awaiting_gap"), None
+    gap = parse_gap_weeks(clean)
+    if waiting_for and gap and len(clean.split()) <= 8:  # a short answer to "how often?": no AI needed
+        run_tool("plan_next_visit", {"pro_name": waiting_for, "usual_gap_weeks": gap}, source="followup")
+        return
     client = groq_client()
     result = None
     if client is not None:
