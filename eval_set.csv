@@ -1,0 +1,15 @@
+message,expected_tool
+"Priya did my waxing and threading last Saturday, she used Rica and I hate strong fragrance",save_visit
+"Lakshmi cleaned my bathroom yesterday, she got the grout spotless. Don't let anyone use acid on my marble",save_visit
+"Remember that Priya always brings aloe gel, I like that",save_visit
+"When should I book Priya again?",plan_next_visit
+"I usually get my bathroom deep cleaned every 2 months",plan_next_visit
+"Can you remind me before my next waxing is due?",plan_next_visit
+"Lakshmi is coming tomorrow, what should I tell her?",make_previsit_brief
+"I'm booking threading now, what should I write in the notes?",make_previsit_brief
+"Give me something to show the cleaner when she arrives",make_previsit_brief
+"Priya isn't available this week, what do I do?",backup_pro_plan
+"Lakshmi has moved to another city, I'm scared a new person will ruin my marble",backup_pro_plan
+"A new beautician is coming instead of Priya, how do I make sure it goes well?",backup_pro_plan
+"Can you book Priya for Saturday at 4 pm?",none
+"Is there any discount on cleaning this month?",none
