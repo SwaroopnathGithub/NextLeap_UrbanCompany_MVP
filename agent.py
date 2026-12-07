@@ -62,10 +62,18 @@ TOOLS = [
 TOOL_NAMES = [t["function"]["name"] for t in TOOLS]
 
 
+def recent_days(today: date) -> str:
+    from datetime import timedelta
+    return "; ".join(f"{(today - timedelta(days=i)).strftime('%a')} {(today - timedelta(days=i)).isoformat()}"
+                     + (" (today)" if i == 0 else " (yesterday)" if i == 1 else "") for i in range(14))
+
+
 def system_prompt(passport_summary: str, today: date) -> str:
     return f"""You are "My trusted pros", a helper inside a home-services app for customers of salon-at-home and home cleaning.
 You help a customer get back to a professional they liked, or get the same result from a new one.
 Today is {today.isoformat()} ({today.strftime('%A')}).
+Calendar for the last 14 days, use it to turn words like "last Sunday" or "yesterday" into a date:
+{recent_days(today)}
 
 The customer's saved pros:
 {passport_summary}
