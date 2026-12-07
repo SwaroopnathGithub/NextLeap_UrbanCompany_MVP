@@ -530,22 +530,95 @@ def page_pros():
 
 
 # ------------------------------------------------------------------ page: bookings
+SAMPLE_BOOKINGS = [  # fictional sample bookings for the prototype; no real people or company data
+    {"id": "bk1", "days_ago": 6, "service": "Facial and cleanup", "category": "salon",
+     "pro": "Meena", "rating": 4.9, "jobs": 1240, "years": 6, "skills": ["Facials", "Cleanup", "Threading"],
+     "items": ["Aloe facial", "Face cleanup", "Eyebrow threading"], "products": ["aloe gel pack", "O3+ cleanser"]},
+    {"id": "bk2", "days_ago": 25, "service": "Waxing and threading", "category": "salon",
+     "pro": "Priya", "rating": 4.8, "jobs": 2100, "years": 8, "skills": ["Waxing", "Threading", "Manicure"],
+     "items": ["Full arms Rica wax", "Underarms (no hot wax)", "Eyebrow threading"], "products": ["Rica wax", "aloe gel after"]},
+    {"id": "bk3", "days_ago": 18, "service": "Sofa cleaning (5 seats)", "category": "cleaning",
+     "pro": "Ravi", "rating": 4.7, "jobs": 860, "years": 4, "skills": ["Sofa shampoo", "Carpet cleaning"],
+     "items": ["Fabric sofa shampoo, 5 seats", "Cushion vacuuming"], "products": ["low-foam fabric shampoo"]},
+    {"id": "bk4", "days_ago": 47, "service": "Bathroom deep cleaning", "category": "cleaning",
+     "pro": "Lakshmi", "rating": 4.9, "jobs": 1530, "years": 5, "skills": ["Bathroom cleaning", "Kitchen cleaning"],
+     "items": ["2 bathrooms, tiles and grout", "Fittings descaling"], "products": ["non-acidic cleaner"]},
+    {"id": "bk5", "days_ago": 33, "service": "Haircut and hair spa", "category": "salon",
+     "pro": "Anjali", "rating": 4.6, "jobs": 640, "years": 3, "skills": ["Haircut", "Hair spa", "Blow-dry"],
+     "items": ["Layered haircut", "Keratin hair spa"], "products": ["sulphate-free shampoo"]},
+]
+
+
+def booking_saved(b) -> str:
+    """'' = not saved, 'pro' = pro saved but not this visit, 'visit' = this visit saved."""
+    if not ss.passport:
+        return ""
+    d = (today() - timedelta(days=b["days_ago"])).isoformat()
+    p = next((x for x in ss.passport.pros if x.name.lower() == b["pro"].lower()), None)
+    if not p:
+        return ""
+    return "visit" if any(v.date == d for v in p.visits) else "pro"
+
+
+def add_booking_to_pros(b, likes: str, avoid: str, gap: int | None):
+    if ss.passport is None:
+        ss.passport = Passport()
+        add("assistant", "text", text="Your Trusted pros passport is ready. Ask me for a brief, your next visit "
+                                      "date, or a backup plan any time.")
+    d = (today() - timedelta(days=b["days_ago"])).isoformat()
+    save_visit(ss.passport, today(), pro_name=b["pro"], service=b["service"], category=b["category"], visit_date=d,
+               products=b["products"], likes=likes, avoid=avoid, usual_gap_weeks=gap or None,
+               notes="")
+    log("tool", tool="save_visit", source="bookings")
+
+
 def page_bookings():
     st.markdown("### Bookings")
-    visits = []
-    if ss.passport:
-        for p in ss.passport.pros:
-            for v in p.visits:
-                visits.append((v.date, v.service, p))
-    if not visits:
-        st.info("No past bookings in this prototype. In the real app, your completed bookings show here, each "
-                "with a button to save the pro to Trusted pros.")
-        return
-    for d, service, p in sorted(visits, key=lambda x: x[0], reverse=True):
+    st.markdown("<span class='muted'>Past bookings · tap <b>Add to Trusted pros</b> to remember a pro you liked</span>",
+                unsafe_allow_html=True)
+    for b in sorted(SAMPLE_BOOKINGS, key=lambda x: x["days_ago"]):
+        d = (today() - timedelta(days=b["days_ago"])).isoformat()
+        state = booking_saved(b)
         with st.container(border=True):
-            st.markdown(f"**{st_escape(service)}**<br><span class='muted'>Completed {nice(d)} · {st_escape(p.name)}"
-                        f"</span><br><span class='duepill'>Saved in Trusted pros</span>", unsafe_allow_html=True)
-    st.caption("Demo bookings, entered by the customer. Nothing here comes from any company's systems.")
+            st.markdown(f"**{st_escape(b['service'])}** &nbsp;<span class='duepill'>Completed</span><br>"
+                        f"<span class='muted'>{nice(d)}</span>", unsafe_allow_html=True)
+            st.markdown("<span class='muted'>" + " · ".join(st_escape(i) for i in b["items"]) + "</span>",
+                        unsafe_allow_html=True)
+            st.markdown(f"<div class='procard'><span class='avatar'>{b['pro'][:1]}</span><div>"
+                        f"<b>{st_escape(b['pro'])}</b> &nbsp;★ {b['rating']}<br>"
+                        f"<span class='muted'>{b['jobs']:,} jobs · {b['years']} yrs experience</span><br>"
+                        + chips(b["skills"]) + "</div></div>", unsafe_allow_html=True)
+            if state == "visit":
+                st.markdown(f"<span class='duepill'>✓ {st_escape(b['pro'])} is in your Trusted pros</span>",
+                            unsafe_allow_html=True)
+                continue
+            label = (f"Add this visit to {b['pro']}'s card" if state == "pro" else "Add to Trusted pros")
+            if ss.get("adding") != b["id"]:
+                if st.button(label, key=f"add_{b['id']}", type="primary", use_container_width=True,
+                             icon=":material/verified_user:"):
+                    ss.adding = b["id"]
+                    st.rerun()
+            else:
+                with st.form(f"form_{b['id']}", border=False):
+                    st.markdown(f"**Save {st_escape(b['pro'])} to Trusted pros**")
+                    st.caption("Products used: " + ", ".join(b["products"]))
+                    likes = st.text_input("What did you like?", placeholder="e.g. gentle, on time, explains first")
+                    avoid = st.text_input("Anything to avoid next time?", placeholder="e.g. strong fragrance")
+                    gap = st.number_input("How often do you get this done? (weeks, optional)", min_value=0,
+                                          max_value=52, value=0, step=1)
+                    c1, c2 = st.columns(2)
+                    save = c1.form_submit_button("Save", type="primary", use_container_width=True)
+                    cancel = c2.form_submit_button("Cancel", use_container_width=True)
+                if save:
+                    add_booking_to_pros(b, likes, avoid, int(gap) or None)
+                    ss.adding = None
+                    st.toast(f"{b['pro']} added to Trusted pros")
+                    st.rerun()
+                if cancel:
+                    ss.adding = None
+                    st.rerun()
+    st.caption("Sample bookings with fictional professionals, for this prototype. Nothing here comes from any "
+               "company's systems.")
 
 
 # ------------------------------------------------------------------ page: account
