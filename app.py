@@ -14,7 +14,7 @@ import os
 import re
 import sys
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import streamlit as st
 
@@ -115,7 +115,8 @@ ss.setdefault("page", "home")  # anonymous log: tool chosen, model, latency, fee
 
 
 def today() -> date:
-    return date.today()
+    # The host runs on UTC; customers are in India, so use IST for "today".
+    return (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date()
 
 
 def log(event: str, **kw):
