@@ -22,8 +22,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import agent  # noqa: E402
+import samples  # noqa: E402
 from passport import (Passport, backup_plan, demo_passport, ics, next_visit, previsit_brief,  # noqa: E402
-                      save_visit, scrub, set_gap)
+                      save_visit, scrub, set_gap, slot_ics, slot_label)
 
 st.set_page_config(page_title="My trusted pros", page_icon="🤝", layout="centered",
                    initial_sidebar_state="collapsed")
@@ -410,7 +411,8 @@ def page_home():
             with st.container(border=True):
                 service = p.services[-1] if p.services else "Service"
                 st.markdown(f"<div class='procard'><span class='avatar'>{st_escape(p.name[:1].upper())}</span>"
-                            f"<div><b>{st_escape(p.name)}</b><br><span class='muted'>{st_escape(service)}</span><br>"
+                            f"<div><b>{st_escape(p.name)}</b> &nbsp;★ {samples.profile(p.name, p.category)['rating']}"
+                            f"<br><span class='muted'>{st_escape(service)}</span><br>"
                             f"{due_line(p)}</div></div>", unsafe_allow_html=True)
                 with st.container(key=f"row_home_{p.id}"):
                     c1, c2 = st.columns(2)
@@ -483,6 +485,43 @@ def view_assistant():
         st.rerun()
 
 
+def render_reviews(p):
+    prof = samples.profile(p.name, p.category)
+    with st.expander(f"★ {prof['rating']}  ·  {prof['count']:,} jobs  ·  Reviews"):
+        for who, stars, text in prof["reviews"]:
+            st.markdown(f"<span style='color:#111'>{'★' * stars}{'☆' * (5 - stars)}</span> {st_escape(text)}<br>"
+                        f"<span class='muted'>{st_escape(who)}</span>", unsafe_allow_html=True)
+        st.caption("Sample reviews for this prototype. The reviewers are fictional.")
+
+
+def render_slots(p):
+    title = (f"Preferred time: {slot_label(p.preferred_slot)}" if p.preferred_slot
+             else f"When is {p.name} free? Pick a time")
+    with st.expander(title, expanded=ss.get("slot_open") == p.id):
+        days = samples.slots(p.name, today())
+        free = dict(days)
+        day = st.pills("Day", [d for d, _ in days], key=f"day_{p.id}",
+                       format_func=lambda d: datetime.fromisoformat(d).strftime("%a %d") + ("" if free[d] else " · full"))
+        if day and not free[day]:
+            st.caption(f"{p.name} is fully booked that day. Try another day, or tap Backup for a plan B.")
+        elif day:
+            t = st.pills("Time", free[day], key=f"time_{p.id}_{day}")
+            if t and st.button(f"Use {datetime.fromisoformat(day).strftime('%a %d %b')}, {t}", key=f"use_{p.id}",
+                               type="primary", use_container_width=True):
+                p.preferred_slot = f"{day}|{t}"
+                ss.slot_open = p.id
+                log("slot_picked", day_offset=(date.fromisoformat(day) - today()).days)
+                add("assistant", "text", text=f"Saved your preferred time with **{p.name}**: "
+                                              f"{slot_label(p.preferred_slot)}. It's now in your brief.")
+                st.rerun()
+        if p.preferred_slot:
+            st.download_button("Add this time to my calendar", slot_ics(p, p.preferred_slot, previsit_brief(p)),
+                               file_name="planned-visit.ics", mime="text/calendar", key=f"slotics_{p.id}",
+                               use_container_width=True, on_click=lambda: log("slot_ics_download"))
+        st.caption("Sample free times for this prototype. Picking one doesn't book anything: it goes into your "
+                   "brief and calendar, and you book that slot in the app yourself.")
+
+
 def view_pros():
     pp: Passport = ss.passport
     if not pp.pros:
@@ -491,6 +530,8 @@ def view_pros():
         with st.container(border=True):
             render_pro(p.model_dump())
             st.markdown(due_line(p), unsafe_allow_html=True)
+            render_reviews(p)
+            render_slots(p)
             with st.container(key=f"row_pro_{p.id}"):
                 b1, b2, b3 = st.columns(3)
                 for col, label, tool in ((b1, "Brief", "make_previsit_brief"), (b2, "Next visit", "plan_next_visit"),

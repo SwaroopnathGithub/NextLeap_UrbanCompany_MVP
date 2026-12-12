@@ -32,6 +32,7 @@ class Pro(BaseModel):
     avoid: list[str] = []  # things to avoid
     notes: str = ""
     usual_gap_weeks: Optional[int] = None  # customer's own rhythm, never guessed
+    preferred_slot: Optional[str] = None  # "yyyy-mm-dd|3:30 PM" the customer picked; a preference, not a booking
     visits: list[Visit] = []
 
     @property
@@ -154,10 +155,37 @@ def previsit_brief(p: Pro, service: str = "", for_new_pro: bool = False) -> str:
         lines.append("- Please avoid: " + "; ".join(p.avoid))
     if p.notes:
         lines.append("- Note: " + p.notes)
+    if p.preferred_slot and not for_new_pro:
+        lines.append("- Preferred time: " + slot_label(p.preferred_slot))
     if len(lines) == 2:
         lines.append("- (Add what you liked last time to your passport and this brief fills itself.)")
     lines.append("Thank you!")
     return "\n".join(lines)
+
+
+def slot_label(slot: str) -> str:
+    d, t = slot.split("|")
+    return f"{datetime.fromisoformat(d).strftime('%a %d %b')}, {t}"
+
+
+def slot_ics(p: Pro, slot: str, brief: str) -> str:
+    """Calendar entry at the picked time. It is a plan, not a booking: the customer still books it."""
+    d, t = slot.split("|")
+    start = datetime.strptime(f"{d} {t}", "%Y-%m-%d %I:%M %p")
+    end = start + timedelta(minutes=90)
+    service = p.services[-1] if p.services else "visit"
+
+    def esc(x: str) -> str:
+        return x.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+    stamp = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+    return "\r\n".join([
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//My trusted pros//prototype//EN",
+        "BEGIN:VEVENT", f"UID:{p.id}-{start.strftime('%Y%m%dT%H%M')}@my-trusted-pros", f"DTSTAMP:{stamp}",
+        f"DTSTART:{start.strftime('%Y%m%dT%H%M%S')}", f"DTEND:{end.strftime('%Y%m%dT%H%M%S')}",
+        f"SUMMARY:{esc(f'{service} with {p.name} (book this slot in the app)')}",
+        f"DESCRIPTION:{esc('Planned time. Remember to book it in the app. Brief to paste:' + chr(10) + brief)}",
+        "BEGIN:VALARM", "TRIGGER:-P1D", "ACTION:DISPLAY", f"DESCRIPTION:{esc('Book ' + p.name + ' for tomorrow')}",
+        "END:VALARM", "END:VEVENT", "END:VCALENDAR", ""])
 
 
 # ---------------------------------------------------------------- tool 3: next-visit plan
