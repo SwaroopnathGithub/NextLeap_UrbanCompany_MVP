@@ -409,7 +409,8 @@ def page_home():
             cols = st.columns(3)
             for col, (icon, name) in zip(cols, row):
                 if col.button(f"{icon}  \n{name}", key=f"cat_{name}", use_container_width=True):
-                    st.toast("Booking isn't part of this prototype. Try Trusted pros below.")
+                    start_preview(name)
+                    st.rerun()
     if ss.passport is None or not ss.passport.pros:
         st.markdown("<div class='promo'><span class='tag'>NEW</span><div class='t'>My trusted pros</div>"
                     "<div class='s'>Loved your last pro? Save what worked, get a brief for next time, and know "
@@ -428,9 +429,9 @@ def page_home():
                             f"{due_line(p)}</div></div>", unsafe_allow_html=True)
                 with st.container(key=f"row_home_{p.id}"):
                     c1, c2 = st.columns(2)
-                    if c1.button("Get my brief", key=f"hb_{p.id}", use_container_width=True):
-                        run_tool("make_previsit_brief", {"pro_name": p.name}, source="home")
-                        go("pros", "Assistant")
+                    if c1.button("Book again", key=f"hb_{p.id}", type="primary", use_container_width=True):
+                        start_preview(CAT_FOR.get(p.category, "Women's salon & spa"),
+                                      service=p.services[-1] if p.services else None, pro=p.name)
                         st.rerun()
                     if c2.button("Not available?", key=f"hk_{p.id}", use_container_width=True):
                         run_tool("backup_pro_plan", {"pro_name": p.name}, source="home")
@@ -674,6 +675,108 @@ def page_bookings():
                "company's systems.")
 
 
+# ------------------------------------------------------------------ page: new booking (preview only)
+CAT_SERVICES = {
+    "Women's salon & spa": ("salon", ["Waxing and threading", "Facial and cleanup", "Haircut and hair spa",
+                                      "Manicure and pedicure"]),
+    "Men's salon": ("salon", ["Haircut and beard", "Head massage"]),
+    "Cleaning": ("cleaning", ["Bathroom deep cleaning", "Sofa cleaning (5 seats)", "Full home cleaning",
+                              "Kitchen deep cleaning"]),
+}
+CAT_FOR = {"salon": "Women's salon & spa", "cleaning": "Cleaning"}
+ANY_PRO = "Any available professional"
+
+
+def start_preview(cat: str, service: str | None = None, pro: str | None = None):
+    ss.nb = {"cat": cat, "service": service, "pro": pro}
+    for k in [k for k in ss if str(k).startswith("nb_")]:
+        del ss[k]
+    if service:
+        ss.nb_service = service
+    if pro:
+        ss.nb_pro = pro
+    go("newbooking")
+    log("preview_start", category=cat, from_pro=bool(pro))
+
+
+def page_newbooking():
+    nb = ss.get("nb") or {"cat": "Women's salon & spa"}
+    cat = nb["cat"]
+    kind, services = CAT_SERVICES.get(cat, ("other", [f"{cat} visit"]))
+    if st.button("Back", icon=":material/arrow_back:", key="nb_back"):
+        go("home")
+        st.rerun()
+    st.markdown(f"### {cat}")
+    st.markdown("<span class='muted'>Booking preview with your trusted pro</span>", unsafe_allow_html=True)
+
+    st.markdown("<div class='sect'>1. Service</div>", unsafe_allow_html=True)
+    if ss.get("nb_service") not in services:
+        ss.pop("nb_service", None)
+    service = st.radio("Service", services, key="nb_service", label_visibility="collapsed")
+
+    st.markdown("<div class='sect'>2. Professional</div>", unsafe_allow_html=True)
+    mine = [p for p in (ss.passport.pros if ss.passport else []) if p.category == kind]
+    options = [p.name for p in mine] + [ANY_PRO]
+    if ss.get("nb_pro") not in options:
+        ss.nb_pro = options[0]
+
+    def fmt(o):
+        if o == ANY_PRO:
+            return ANY_PRO
+        pr = samples.profile(o, kind)
+        return f"{o}  ·  ★ {pr['rating']}  ·  Trusted pro"
+    pro_name = st.radio("Professional", options, key="nb_pro", format_func=fmt, label_visibility="collapsed")
+    if not mine:
+        st.caption("No trusted pros for this service yet. Save one from Bookings and they'll show up here first.")
+    pro = next((p for p in mine if p.name == pro_name), None)
+
+    st.markdown("<div class='sect'>3. Date and time</div>", unsafe_allow_html=True)
+    days = samples.slots(pro.name if pro else f"any-{cat}", today())
+    free = dict(days)
+    who = pro.name if pro else "a professional"
+    day = st.pills("Day", [d for d, _ in days], key=f"nb_day_{pro_name}", label_visibility="collapsed",
+                   format_func=lambda d: datetime.fromisoformat(d).strftime("%a %d") + ("" if free[d] else " · full"))
+    t = None
+    if day and not free[day]:
+        st.caption(f"{who} is fully booked that day. Pick another day, or choose {ANY_PRO.lower()}.")
+    elif day:
+        t = st.pills("Time", free[day], key=f"nb_time_{pro_name}_{day}", label_visibility="collapsed")
+    else:
+        st.caption(f"Showing {who}'s sample free times.")
+
+    if not t:
+        return
+    slot = f"{day}|{t}"
+    st.markdown("<div class='sect'>4. Review</div>", unsafe_allow_html=True)
+    if pro:
+        brief = previsit_brief(pro.model_copy(update={"preferred_slot": slot}), service)
+    elif mine:
+        brief = previsit_brief(mine[0], service, for_new_pro=True) + f"\nPreferred time: {slot_label(slot)}"
+    else:
+        brief = f"Hi! Booking for: {service}.\nPreferred time: {slot_label(slot)}\nThank you!"
+    with st.container(border=True):
+        pro_line = (f"<b>{st_escape(pro.name)}</b> &nbsp;★ {samples.profile(pro.name, kind)['rating']} "
+                    f"<span class='duepill'>Trusted pro</span>" if pro else f"<b>{ANY_PRO}</b>")
+        st.markdown(f"<span class='muted'>Service</span><br><b>{st_escape(service)}</b><br><br>"
+                    f"<span class='muted'>Professional requested</span><br>{pro_line}<br><br>"
+                    f"<span class='muted'>When</span><br><b>{slot_label(slot)}</b>", unsafe_allow_html=True)
+        st.markdown("<span class='muted'>Note for the professional (your brief)</span>", unsafe_allow_html=True)
+        st.code(brief, language=None, wrap_lines=True)
+        cal_pro = pro or (mine[0] if mine else None)
+        if cal_pro:
+            st.download_button("Add to my calendar", slot_ics(cal_pro.model_copy(update={"services": [service]}),
+                                                              slot, brief),
+                               file_name="planned-visit.ics", mime="text/calendar", icon=":material/event:",
+                               use_container_width=True, key="nb_ics", on_click=lambda: log("preview_ics"))
+    st.info("Preview only: nothing is booked or sent. Copy the note above and book this slot in the app, asking "
+            f"for {pro.name if pro else 'your preferred professional'}.", icon=":material/info:")
+    if pro and pro.preferred_slot != slot and st.button("Save this time to my trusted pro", key="nb_save",
+                                                         use_container_width=True):
+        pro.preferred_slot = slot
+        log("preview_saved_slot")
+        st.toast(f"Saved for {pro.name}")
+
+
 # ------------------------------------------------------------------ page: account
 def page_account():
     pp = ss.passport
@@ -728,7 +831,8 @@ def page_account():
 
 
 # ------------------------------------------------------------------ render
-{"home": page_home, "pros": page_pros, "bookings": page_bookings, "account": page_account}[ss.page]()
+{"home": page_home, "pros": page_pros, "bookings": page_bookings, "account": page_account,
+ "newbooking": page_newbooking}[ss.page]()
 
 with st.container(key="bottomnav"):
     cols = st.columns(4)
