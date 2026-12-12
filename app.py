@@ -88,6 +88,18 @@ st.markdown(f"""
   /* keep small button rows side by side on phones */
   .st-key-probtns [data-testid="stHorizontalBlock"], div[class*="st-key-row_"] [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; }}
   div[class*="st-key-row_"] [data-testid="stColumn"] {{ min-width: 0 !important; flex: 1 1 0 !important; width: auto !important; }}
+  .stats {{ display: flex; gap: 8px; }}
+  .stats > div {{ flex: 1; background: #f5f5f5; border-radius: 12px; padding: 10px; text-align: center; }}
+  .stats b {{ display: block; font-size: 20px; }} .stats span {{ font-size: 12px; color: {MUTED}; }}
+  .st-key-acctmenu {{ gap: 0 !important; border: 1px solid #ececec; border-radius: 14px; overflow: hidden; }}
+  .st-key-acctmenu button {{ justify-content: flex-start !important; border: none !important; border-radius: 0 !important;
+      border-bottom: 1px solid #f0f0f0 !important; padding: 14px 16px !important; background: #fff !important; }}
+  .st-key-acctmenu button p {{ font-size: 15px; }}
+  .st-key-acctmenu button > div {{ justify-content: flex-start !important; width: 100%; }}
+  .st-key-acctmenu button span[data-has-shortcut] {{ gap: 12px !important; }}
+  .stats {{ margin: 6px 0 10px 0; }}
+  .st-key-acctmenu button::after {{ content: "›"; margin-left: auto; font-size: 20px; color: #999; }}
+  .st-key-acctmenu [data-testid="stElementContainer"] {{ margin: 0 !important; }}
   /* bottom navigation bar */
   .st-key-bottomnav {{ position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%); width: 404px;
       background: #fff; border-top: 1px solid #ececec; z-index: 999; padding: 6px 4px 4px 4px; border-radius: 0 0 24px 24px; }}
@@ -664,28 +676,55 @@ def page_bookings():
 
 # ------------------------------------------------------------------ page: account
 def page_account():
-    st.markdown("### Account")
-    st.markdown("""
-**About My trusted pros**
-- Keeps a *service passport* for each professional you liked: what they did, products, what to avoid.
-- Writes a short *brief* you can paste into your booking notes or show the pro.
-- Tells you when you're *next due*, using only how often you said you get it done, and gives you a calendar reminder.
-- Gives you a *backup plan* when your usual pro isn't available.
+    pp = ss.passport
+    n_pros = len(pp.pros) if pp else 0
+    due_soon = 0
+    if pp:
+        for p in pp.pros:
+            plan = next_visit(p, today())
+            due_soon += bool(plan["ok"] and plan["days_left"] <= 7)
+    name = "Demo customer" if pp and pp.owner == "Demo customer" else "Guest"
+    st.markdown(f"<div class='procard' style='align-items:center'><span class='avatar'>{name[:1]}</span>"
+                f"<div><b style='font-size:20px'>{name}</b><br><span class='muted'>Anna Nagar, Chennai</span></div>"
+                f"</div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='stats'><div><b>{n_pros}</b><span>Trusted pros</span></div>"
+                f"<div><b>{due_soon}</b><span>Due this week</span></div>"
+                f"<div><b>{len(SAMPLE_BOOKINGS)}</b><span>Bookings</span></div></div>", unsafe_allow_html=True)
 
-**What it never does**
-- It never books, cancels, or messages any company or professional.
-- It never signs in to any account or reads any company's website or app.
-- It never suggests services you didn't mention, and never shows prices or offers.
+    def row(label: str, icon: str, key: str) -> bool:
+        return st.button(label, icon=icon, key=key, use_container_width=True)
 
-**Your data**
-- Your passport lives in this browser tab and in the file you download. Closing the tab clears it.
-- Your messages go to an AI model (Groq) only to choose the right tool. Phone numbers, emails and PIN codes are removed first.
-
-*Concept prototype for a product-management course. Independent student project, not affiliated with any company.*
-""")
-    with st.expander("Session log (no personal text)"):
-        st.caption("What the app records: which tool ran, which AI model, response time, thumbs up or down.")
+    with st.container(key="acctmenu"):
+        if row(f"My trusted pros  ·  {n_pros} saved", ":material/verified_user:", "acc_pros"):
+            go("pros", "My pros")
+            st.rerun()
+        if row("My bookings", ":material/receipt_long:", "acc_bookings"):
+            go("bookings")
+            st.rerun()
+        if row("Ask the Trusted pros assistant", ":material/chat:", "acc_chat"):
+            go("pros", "Assistant")
+            st.rerun()
+        if row("Manage addresses", ":material/location_on:", "acc_addr"):
+            st.toast("Not part of this prototype")
+        if row("Payment methods", ":material/credit_card:", "acc_pay"):
+            st.toast("Not part of this prototype")
+    if pp:
+        st.download_button("Back up my trusted pros", pp.model_dump_json(indent=2), file_name="my-trusted-pros.json",
+                           mime="application/json", icon=":material/download:", use_container_width=True,
+                           key="acc_backup", on_click=lambda: log("passport_saved"))
+    with st.expander("How Trusted pros works", icon=":material/info:"):
+        st.markdown("- **Passport**: what each pro did and what you liked\n"
+                    "- **Brief**: a note to paste when you book\n"
+                    "- **Next visit**: due date from your own rhythm\n"
+                    "- **Backup**: a plan if your pro is busy")
+    with st.expander("Privacy", icon=":material/lock:"):
+        st.markdown("- Never books or messages anyone\n- No sign-in, no company data\n"
+                    "- Phone numbers and emails are removed before the AI sees a message\n"
+                    "- Your pros stay in this tab and your backup file")
+    with st.expander("Session log", icon=":material/analytics:"):
+        st.caption("Which tool ran, AI model, response time, thumbs up or down. No personal text.")
         st.json(ss.events[-30:])
+    st.caption("Concept prototype for a PM course. Not affiliated with any company.")
 
 
 # ------------------------------------------------------------------ render
